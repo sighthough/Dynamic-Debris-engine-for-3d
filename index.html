@@ -1,0 +1,1787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dynamic 3D Mesh Destruction — 4-Step Demo</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: rgba(18, 23, 34, 0.86);
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #e6ecf5;
+    --muted: #8b97ad;
+    --accent: #ff7a38;
+    --cyan: #38bdf8;
+    --green: #34d399;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 55% 40%, #171e2d 0%, var(--bg) 75%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+  }
+
+  .hud {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    width: 320px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    background: var(--panel);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+    z-index: 10;
+  }
+  .hud h1 {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .subtitle {
+    margin: 0 0 14px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  .section {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    margin-top: 12px;
+  }
+  .label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    margin-bottom: 6px;
+    color: #cbd5e1;
+  }
+  .val {
+    color: var(--accent);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  select, button {
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    padding: 8px 10px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  select {
+    width: 100%;
+    outline: none;
+  }
+  select option { background: #161c28; color: var(--text); }
+  button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: var(--accent);
+    color: #0b0e14;
+    font-weight: 700;
+    border-color: transparent;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #ff925c;
+  }
+  button.cyan-btn {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+    font-weight: 600;
+  }
+  button.cyan-btn:hover:not(:disabled) {
+    background: rgba(56, 189, 248, 0.28);
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .btn-row button { flex: 1; }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+    margin: 2px 0 8px;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    margin: 7px 0;
+    cursor: pointer;
+  }
+  .toggle input {
+    accent-color: var(--accent);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+  }
+
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .step-card {
+    font-size: 11.5px;
+    line-height: 1.35;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    color: var(--muted);
+    transition: all 0.2s ease;
+  }
+  .step-card strong {
+    display: block;
+    color: #cbd5e1;
+    margin-bottom: 1px;
+  }
+  .step-card.active {
+    background: rgba(56, 189, 248, 0.13);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #e0f2fe;
+  }
+  .step-card.active strong { color: var(--cyan); }
+  .step-card.done {
+    background: rgba(52, 211, 153, 0.08);
+    border-color: rgba(52, 211, 153, 0.3);
+    color: #d1fae5;
+  }
+  .step-card.done strong { color: var(--green); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .stat-box {
+    background: rgba(0, 0, 0, 0.25);
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+  .stat-box span {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hint-bar {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--panel);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: #cbd5e1;
+    pointer-events: none;
+    white-space: nowrap;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+  }
+  .hint-bar b { color: var(--accent); }
+
+  @media (max-width: 720px) {
+    .hud { width: 255px; padding: 12px; }
+    .hint-bar { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+
+<div class="hud">
+  <h1>Dynamic Mesh Destruction</h1>
+  <p class="subtitle">Real-time vertex deletion, boundary loop tracing, crater capping &amp; solid debris launch.</p>
+
+  <div class="label-row"><span>3D Mesh Preset</span></div>
+  <select id="presetSelect">
+    <option value="0">Painted Concrete Block</option>
+    <option value="1">Volcanic Asteroid Core</option>
+    <option value="2">Brick &amp; Mortar Wall</option>
+  </select>
+
+  <div class="section">
+    <div class="label-row">
+      <span>Blast Radius</span>
+      <span class="val" id="radiusVal">0.48</span>
+    </div>
+    <input type="range" id="radiusSlider" min="0.22" max="0.85" step="0.01" value="0.48" />
+
+    <div class="label-row">
+      <span>Crater Depth</span>
+      <span class="val" id="depthVal">0.70</span>
+    </div>
+    <input type="range" id="depthSlider" min="0.15" max="1.15" step="0.05" value="0.70" />
+  </div>
+
+  <div class="section">
+    <label class="toggle">
+      <span>Step-by-Step Inspector</span>
+      <input type="checkbox" id="stepModeToggle" />
+    </label>
+    <div id="stepControls" style="display:none; margin-top:6px;">
+      <button id="nextStepBtn" class="cyan-btn" style="width:100%;" disabled>Click mesh to begin Step 1</button>
+    </div>
+
+    <label class="toggle">
+      <span>Show Wireframe (Edges)</span>
+      <input type="checkbox" id="wireToggle" />
+    </label>
+    <label class="toggle">
+      <span>Tint New Crater Faces</span>
+      <input type="checkbox" id="tintToggle" />
+    </label>
+  </div>
+
+  <div class="section">
+    <div class="label-row"><span>4-Step Pipeline Log</span></div>
+    <div class="pipeline">
+      <div class="step-card" id="card1">
+        <strong>1. Delete Affected Vertices</strong>
+        <span id="log1">Click the object to blast a chunk.</span>
+      </div>
+      <div class="step-card" id="card2">
+        <strong>2. Trace Boundary Loop</strong>
+        <span id="log2">Finds un-twinned hole edges.</span>
+      </div>
+      <div class="step-card" id="card3">
+        <strong>3. Fill Crater &amp; Cap Debris</strong>
+        <span id="log3">Stitches inward crater + solid back.</span>
+      </div>
+      <div class="step-card" id="card4">
+        <strong>4. Texture &amp; Launch Debris</strong>
+        <span id="log4">Triplanar interior texture + physics.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="stats">
+      <div class="stat-box">Vertices<span id="statVerts">0</span></div>
+      <div class="stat-box">Triangles<span id="statTris">0</span></div>
+      <div class="stat-box">Debris Chunks<span id="statDebris">0</span></div>
+      <div class="stat-box">Blasts<span id="statBlasts">0</span></div>
+    </div>
+    <div class="btn-row">
+      <button id="resetBtn" class="primary">Reset Mesh</button>
+      <button id="clearDebrisBtn">Clear Debris</button>
+    </div>
+  </div>
+</div>
+
+<div class="hint-bar">
+  <b>Click</b> object to blast &nbsp;•&nbsp; <b>Drag</b> to orbit &nbsp;•&nbsp; <b>Scroll</b> to zoom &nbsp;•&nbsp; <b>Space</b> for next step
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('glcanvas');
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) {
+    alert('WebGL is required for this demo.');
+    return;
+  }
+
+  // --- UI Elements ---
+  const presetSelect = document.getElementById('presetSelect');
+  const radiusSlider = document.getElementById('radiusSlider');
+  const depthSlider = document.getElementById('depthSlider');
+  const radiusVal = document.getElementById('radiusVal');
+  const depthVal = document.getElementById('depthVal');
+  const stepModeToggle = document.getElementById('stepModeToggle');
+  const stepControls = document.getElementById('stepControls');
+  const nextStepBtn = document.getElementById('nextStepBtn');
+  const wireToggle = document.getElementById('wireToggle');
+  const tintToggle = document.getElementById('tintToggle');
+  const resetBtn = document.getElementById('resetBtn');
+  const clearDebrisBtn = document.getElementById('clearDebrisBtn');
+
+  const statVerts = document.getElementById('statVerts');
+  const statTris = document.getElementById('statTris');
+  const statDebris = document.getElementById('statDebris');
+  const statBlasts = document.getElementById('statBlasts');
+
+  const cards = [
+    null,
+    document.getElementById('card1'),
+    document.getElementById('card2'),
+    document.getElementById('card3'),
+    document.getElementById('card4')
+  ];
+  const logs = [
+    null,
+    document.getElementById('log1'),
+    document.getElementById('log2'),
+    document.getElementById('log3'),
+    document.getElementById('log4')
+  ];
+
+  // --- Vector & Matrix Helpers ---
+  const v3 = (x = 0, y = 0, z = 0) => [x, y, z];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+  const len = (a) => Math.hypot(a[0], a[1], a[2]);
+  const norm = (a) => {
+    const l = len(a);
+    return l > 1e-8 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0];
+  };
+  const lerp = (a, b, t) => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t
+  ];
+
+  function hashPos(p, seed = 0) {
+    const h = Math.sin(p[0] * 127.1 + p[1] * 311.7 + p[2] * 74.7 + seed * 19.19) * 43758.5453;
+    return h - Math.floor(h);
+  }
+
+  function mat4Identity() {
+    return new Float32Array([
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1
+    ]);
+  }
+
+  function mat4Perspective(fovRad, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovRad / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, (2 * far * near) * nf, 0
+    ]);
+  }
+
+  function mat4LookAt(eye, target, up) {
+    const z = norm(sub(eye, target));
+    const x = norm(cross(up, z));
+    const y = cross(z, x);
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+    ]);
+  }
+
+  function mat4FromPosAxisAngle(pos, axis, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+    const x = axis[0], y = axis[1], z = axis[2];
+    return new Float32Array([
+      t * x * x + c,     t * x * y + s * z, t * x * z - s * y, 0,
+      t * x * y - s * z, t * y * y + c,     t * y * z + s * x, 0,
+      t * x * z + s * y, t * y * z - s * x, t * z * z + c,     0,
+      pos[0],            pos[1],            pos[2],            1
+    ]);
+  }
+
+  // --- Shaders ---
+  const meshVS = `
+    attribute vec3 aPos;
+    attribute vec3 aNorm;
+    attribute float aMat;
+    attribute vec3 aTexPos;
+
+    uniform mat4 uProj;
+    uniform mat4 uView;
+    uniform mat4 uModel;
+
+    varying vec3 vWorldPos;
+    varying vec3 vNorm;
+    varying float vMat;
+    varying vec3 vTexPos;
+
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWorldPos = wp.xyz;
+      vNorm = normalize((uModel * vec4(aNorm, 0.0)).xyz);
+      vMat = aMat;
+      vTexPos = aTexPos;
+      gl_Position = uProj * uView * wp;
+    }
+  `;
+
+  const meshFS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+
+    varying vec3 vWorldPos;
+    varying vec3 vNorm;
+    varying float vMat;
+    varying vec3 vTexPos;
+
+    uniform int uPreset;
+    uniform float uTintNew;
+    uniform float uIsMain;
+    uniform float uHoverActive;
+    uniform vec3 uHoverPos;
+    uniform float uBlastRadius;
+
+    float hash31(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+
+    float noise3(vec3 x) {
+      vec3 i = floor(x);
+      vec3 f = fract(x);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash31(i + vec3(0.0,0.0,0.0)), hash31(i + vec3(1.0,0.0,0.0)), f.x),
+            mix(hash31(i + vec3(0.0,1.0,0.0)), hash31(i + vec3(1.0,1.0,0.0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0.0,0.0,1.0)), hash31(i + vec3(1.0,0.0,1.0)), f.x),
+            mix(hash31(i + vec3(0.0,1.0,1.0)), hash31(i + vec3(1.0,1.0,1.0)), f.x), f.y),
+        f.z
+      );
+    }
+
+    float fbm(vec3 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * noise3(p);
+        p *= 2.05;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    void main() {
+      vec3 N = normalize(vNorm);
+      float n1 = fbm(vTexPos * 4.5);
+      float n2 = noise3(vTexPos * 19.0);
+      float n3 = noise3(vTexPos * 42.0);
+
+      vec3 albedo = vec3(0.7);
+      vec3 emit = vec3(0.0);
+
+      if (vMat > 1.5) {
+        // Step 3 blueprint preview material before Step 4 texturing
+        albedo = vec3(0.32, 0.48, 0.62) + (n2 - 0.5) * 0.06;
+      } else if (vMat > 0.5) {
+        // MATERIAL 1: Fractured Interior Debris Texture (Triplanar 3D)
+        if (uPreset == 0) {
+          // Rough dark concrete aggregate with pebble speckles
+          vec3 darkConc = vec3(0.22, 0.24, 0.28);
+          vec3 lightPebble = vec3(0.42, 0.41, 0.39);
+          float pebbles = smoothstep(0.62, 0.78, n2);
+          albedo = mix(darkConc, lightPebble, pebbles);
+          albedo *= 0.68 + 0.55 * n1;
+          albedo += (n3 - 0.5) * 0.07;
+        } else if (uPreset == 1) {
+          // Glowing fractured magma / mineral core
+          vec3 basalt = vec3(0.16, 0.14, 0.17) * (0.7 + 0.6 * n2);
+          float vein = 1.0 - abs(n1 * 2.0 - 1.0);
+          float glow = pow(clamp(vein, 0.0, 1.0), 4.5);
+          albedo = basalt;
+          emit = vec3(1.0, 0.36, 0.08) * glow * 1.45;
+        } else {
+          // Crushed pale limestone / brick rubble interior
+          vec3 stoneA = vec3(0.42, 0.36, 0.31);
+          vec3 stoneB = vec3(0.62, 0.55, 0.47);
+          albedo = mix(stoneA, stoneB, smoothstep(0.35, 0.72, n1));
+          albedo *= 0.78 + 0.42 * n2;
+        }
+
+        if (uTintNew > 0.5) {
+          albedo = mix(albedo, vec3(0.95, 0.45, 0.2), 0.35);
+        }
+      } else {
+        // MATERIAL 0: Exterior Surface Texture
+        if (uPreset == 0) {
+          // Painted industrial concrete block with panel seams + hazard band
+          vec3 basePaint = vec3(0.75, 0.78, 0.82);
+          vec3 grid = abs(fract(vTexPos * 1.15 + 0.5) - 0.5);
+          float seam = 1.0 - smoothstep(0.015, 0.032, min(min(grid.x, grid.y), grid.z));
+          albedo = mix(basePaint, vec3(0.45, 0.48, 0.52), seam * 0.65);
+
+          // Industrial orange hazard stripe near bottom
+          float band = smoothstep(-0.62, -0.60, vTexPos.y) * (1.0 - smoothstep(-0.42, -0.40, vTexPos.y));
+          float stripes = step(0.5, fract((vTexPos.x + vTexPos.z) * 3.5));
+          vec3 hazCol = mix(vec3(0.88, 0.42, 0.12), vec3(0.18, 0.2, 0.24), stripes * 0.75);
+          albedo = mix(albedo, hazCol, band * 0.9);
+          albedo *= 0.88 + 0.22 * n1;
+        } else if (uPreset == 1) {
+          // Weathered dark basalt asteroid crust
+          vec3 crust = vec3(0.28, 0.30, 0.34);
+          vec3 dust = vec3(0.44, 0.42, 0.40);
+          albedo = mix(crust, dust, smoothstep(0.45, 0.75, n1));
+          albedo *= 0.78 + 0.42 * n2;
+        } else {
+          // Brick & mortar wall
+          float row = floor(vTexPos.y * 5.0);
+          float offset = mod(row, 2.0) * 0.5;
+          float bx = fract((vTexPos.x + vTexPos.z) * 2.2 + offset);
+          float by = fract(vTexPos.y * 5.0);
+          float mortarX = smoothstep(0.04, 0.07, bx) * (1.0 - smoothstep(0.93, 0.96, bx));
+          float mortarY = smoothstep(0.07, 0.12, by) * (1.0 - smoothstep(0.88, 0.93, by));
+          float isBrick = mortarX * mortarY;
+          float brickVar = hash31(vec3(floor((vTexPos.x + vTexPos.z) * 2.2 + offset), row, 1.0));
+          vec3 brickCol = mix(vec3(0.68, 0.31, 0.22), vec3(0.78, 0.42, 0.29), brickVar);
+          vec3 mortarCol = vec3(0.63, 0.60, 0.56);
+          albedo = mix(mortarCol, brickCol, isBrick);
+          albedo *= 0.85 + 0.3 * n2;
+        }
+      }
+
+      // Lighting
+      vec3 L1 = normalize(vec3(0.65, 0.85, 0.55));
+      vec3 L2 = normalize(vec3(-0.75, 0.35, -0.6));
+      float diff1 = max(dot(N, L1), 0.0);
+      float diff2 = max(dot(N, L2), 0.0);
+      vec3 lit = albedo * (0.28 + diff1 * 0.78 + diff2 * 0.25) + emit;
+
+      // Subtle interior crevice darkening for craters
+      if (vMat > 0.5 && vMat < 1.5) {
+        lit *= 0.82 + 0.25 * n1;
+      }
+
+      // Target blast radius ring preview on main mesh
+      if (uIsMain > 0.5 && uHoverActive > 0.5) {
+        float d = distance(vWorldPos, uHoverPos);
+        float ring = smoothstep(0.025, 0.0, abs(d - uBlastRadius));
+        float inner = (1.0 - smoothstep(0.0, uBlastRadius, d)) * 0.18;
+        lit = mix(lit, vec3(1.0, 0.48, 0.16), inner);
+        lit = mix(lit, vec3(1.0, 0.82, 0.35), ring * 0.9);
+      }
+
+      gl_FragColor = vec4(lit, 1.0);
+    }
+  `;
+
+  const lineVS = `
+    attribute vec3 aPos;
+    attribute vec3 aColor;
+    uniform mat4 uProj;
+    uniform mat4 uView;
+    uniform mat4 uModel;
+    uniform float uPointSize;
+    varying vec3 vColor;
+    void main() {
+      vColor = aColor;
+      gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
+      gl_PointSize = uPointSize;
+    }
+  `;
+
+  const lineFS = `
+    precision mediump float;
+    varying vec3 vColor;
+    void main() {
+      gl_FragColor = vec4(vColor, 1.0);
+    }
+  `;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+
+  const meshProg = createProgram(meshVS, meshFS);
+  const lineProg = createProgram(lineVS, lineFS);
+
+  const mLoc = {
+    aPos: gl.getAttribLocation(meshProg, 'aPos'),
+    aNorm: gl.getAttribLocation(meshProg, 'aNorm'),
+    aMat: gl.getAttribLocation(meshProg, 'aMat'),
+    aTexPos: gl.getAttribLocation(meshProg, 'aTexPos'),
+    uProj: gl.getUniformLocation(meshProg, 'uProj'),
+    uView: gl.getUniformLocation(meshProg, 'uView'),
+    uModel: gl.getUniformLocation(meshProg, 'uModel'),
+    uPreset: gl.getUniformLocation(meshProg, 'uPreset'),
+    uTintNew: gl.getUniformLocation(meshProg, 'uTintNew'),
+    uIsMain: gl.getUniformLocation(meshProg, 'uIsMain'),
+    uHoverActive: gl.getUniformLocation(meshProg, 'uHoverActive'),
+    uHoverPos: gl.getUniformLocation(meshProg, 'uHoverPos'),
+    uBlastRadius: gl.getUniformLocation(meshProg, 'uBlastRadius')
+  };
+
+  const lLoc = {
+    aPos: gl.getAttribLocation(lineProg, 'aPos'),
+    aColor: gl.getAttribLocation(lineProg, 'aColor'),
+    uProj: gl.getUniformLocation(lineProg, 'uProj'),
+    uView: gl.getUniformLocation(lineProg, 'uView'),
+    uModel: gl.getUniformLocation(lineProg, 'uModel'),
+    uPointSize: gl.getUniformLocation(lineProg, 'uPointSize')
+  };
+
+  // --- Mesh Generation (100% Welded Watertight Manifold Meshes) ---
+  function createSubdividedBox(sx, sy, sz, nx, ny, nz) {
+    const verts = [];
+    const texCoords = [];
+    const gridMap = new Map();
+
+    function getVert(ix, iy, iz) {
+      const key = `${ix},${iy},${iz}`;
+      if (gridMap.has(key)) return gridMap.get(key);
+      const x = (ix / nx - 0.5) * sx;
+      const y = (iy / ny - 0.5) * sy;
+      const z = (iz / nz - 0.5) * sz;
+      const idx = verts.length;
+      verts.push([x, y, z]);
+      texCoords.push([x, y, z]);
+      gridMap.set(key, idx);
+      return idx;
+    }
+
+    const tris = [];
+    const pushQuad = (a, b, c, d) => {
+      tris.push({ a, b, c, mat: 0 });
+      tris.push({ a, b: c, c: d, mat: 0 });
+    };
+
+    // +Z and -Z faces
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iy = 0; iy < ny; iy++) {
+        pushQuad(
+          getVert(ix, iy, nz),
+          getVert(ix + 1, iy, nz),
+          getVert(ix + 1, iy + 1, nz),
+          getVert(ix, iy + 1, nz)
+        );
+        pushQuad(
+          getVert(ix, iy, 0),
+          getVert(ix, iy + 1, 0),
+          getVert(ix + 1, iy + 1, 0),
+          getVert(ix + 1, iy, 0)
+        );
+      }
+    }
+    // +X and -X faces
+    for (let iy = 0; iy < ny; iy++) {
+      for (let iz = 0; iz < nz; iz++) {
+        pushQuad(
+          getVert(nx, iy, iz),
+          getVert(nx, iy + 1, iz),
+          getVert(nx, iy + 1, iz + 1),
+          getVert(nx, iy, iz + 1)
+        );
+        pushQuad(
+          getVert(0, iy, iz),
+          getVert(0, iy, iz + 1),
+          getVert(0, iy + 1, iz + 1),
+          getVert(0, iy + 1, iz)
+        );
+      }
+    }
+    // +Y and -Y faces
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        pushQuad(
+          getVert(ix, ny, iz),
+          getVert(ix, ny, iz + 1),
+          getVert(ix + 1, ny, iz + 1),
+          getVert(ix + 1, ny, iz)
+        );
+        pushQuad(
+          getVert(ix, 0, iz),
+          getVert(ix + 1, 0, iz),
+          getVert(ix + 1, 0, iz + 1),
+          getVert(ix, 0, iz + 1)
+        );
+      }
+    }
+    return { verts, texCoords, tris };
+  }
+
+  function createIcosphere(radius, subdivisions) {
+    const t = (1 + Math.sqrt(5)) / 2;
+    let verts = [
+      [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0],
+      [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
+      [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]
+    ].map(norm);
+
+    let faces = [
+      [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+      [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+      [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+      [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]
+    ];
+
+    for (let s = 0; s < subdivisions; s++) {
+      const midCache = new Map();
+      const getMid = (a, b) => {
+        const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+        if (midCache.has(key)) return midCache.get(key);
+        const m = norm(lerp(verts[a], verts[b], 0.5));
+        const idx = verts.length;
+        verts.push(m);
+        midCache.set(key, idx);
+        return idx;
+      };
+      const next = [];
+      for (const [a, b, c] of faces) {
+        const ab = getMid(a, b);
+        const bc = getMid(b, c);
+        const ca = getMid(c, a);
+        next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+      }
+      faces = next;
+    }
+
+    // Organic craggy rock displacement
+    verts = verts.map(p => {
+      const bump =
+        0.10 * Math.sin(p[0] * 3.1 + p[1] * 2.4) +
+        0.07 * Math.cos(p[1] * 4.3 - p[2] * 3.7) +
+        0.05 * Math.sin(p[2] * 5.7 + p[0] * 4.1);
+      return scale(p, radius * (1.0 + bump));
+    });
+
+    const texCoords = verts.map(p => [...p]);
+    const tris = faces.map(([a, b, c]) => {
+      const n = cross(sub(verts[b], verts[a]), sub(verts[c], verts[a]));
+      const center = scale(add(add(verts[a], verts[b]), verts[c]), 1 / 3);
+      return dot(n, center) >= 0 ? { a, b, c, mat: 0 } : { a, b: c, c: b, mat: 0 };
+    });
+
+    return { verts, texCoords, tris };
+  }
+
+  // --- GPU Buffer Builder ---
+  function createGPUMesh() {
+    return {
+      verts: [],
+      texCoords: [],
+      tris: [],
+      triBuf: gl.createBuffer(),
+      triVertCount: 0,
+      wireBuf: gl.createBuffer(),
+      wireVertCount: 0
+    };
+  }
+
+  function uploadMesh(mesh) {
+    const triCount = mesh.tris.length;
+    const data = new Float32Array(triCount * 3 * 10); // pos(3) + norm(3) + mat(1) + texPos(3)
+    const edgeSet = new Set();
+    const wireVerts = [];
+
+    let o = 0;
+    for (let i = 0; i < triCount; i++) {
+      const t = mesh.tris[i];
+      const va = mesh.verts[t.a];
+      const vb = mesh.verts[t.b];
+      const vc = mesh.verts[t.c];
+      const ta = mesh.texCoords[t.a];
+      const tb = mesh.texCoords[t.b];
+      const tc = mesh.texCoords[t.c];
+      const n = norm(cross(sub(vb, va), sub(vc, va)));
+
+      const vArr = [va, vb, vc];
+      const tArr = [ta, tb, tc];
+      for (let k = 0; k < 3; k++) {
+        data[o++] = vArr[k][0];
+        data[o++] = vArr[k][1];
+        data[o++] = vArr[k][2];
+        data[o++] = n[0];
+        data[o++] = n[1];
+        data[o++] = n[2];
+        data[o++] = t.mat;
+        data[o++] = tArr[k][0];
+        data[o++] = tArr[k][1];
+        data[o++] = tArr[k][2];
+      }
+
+      const pairs = [[t.a, t.b], [t.b, t.c], [t.c, t.a]];
+      for (const [u, v] of pairs) {
+        const key = u < v ? `${u}_${v}` : `${v}_${u}`;
+        if (!edgeSet.has(key)) {
+          edgeSet.add(key);
+          const pu = mesh.verts[u], pv = mesh.verts[v];
+          wireVerts.push(pu[0], pu[1], pu[2], 0.85, 0.92, 1.0);
+          wireVerts.push(pv[0], pv[1], pv[2], 0.85, 0.92, 1.0);
+        }
+      }
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.triBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    mesh.triVertCount = triCount * 3;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.wireBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(wireVerts), gl.DYNAMIC_DRAW);
+    mesh.wireVertCount = wireVerts.length / 6;
+  }
+
+  // --- THE 4-STEP DYNAMIC DESTRUCTION ALGORITHM ---
+
+  // STEP 2: Trace closed boundary loops around un-twinned edges (handles pinched vertices!)
+  function findBoundaryLoops(tris) {
+    const halfEdgeToTri = new Map();
+    for (let i = 0; i < tris.length; i++) {
+      const t = tris[i];
+      halfEdgeToTri.set(`${t.a},${t.b}`, { tri: i, prev: t.c });
+      halfEdgeToTri.set(`${t.b},${t.c}`, { tri: i, prev: t.a });
+      halfEdgeToTri.set(`${t.c},${t.a}`, { tri: i, prev: t.b });
+    }
+
+    // Any kept half-edge (b -> a) without twin (a -> b) defines a hole boundary edge (a -> b)
+    const missing = [];
+    for (const [key, info] of halfEdgeToTri.entries()) {
+      const [bStr, aStr] = key.split(',');
+      const b = +bStr, a = +aStr;
+      if (!halfEdgeToTri.has(`${a},${b}`)) {
+        missing.push({ a, b, keptTri: info.tri, prevInKept: info.prev });
+      }
+    }
+
+    const visited = new Set();
+    const loops = [];
+
+    for (const start of missing) {
+      const startKey = `${start.a},${start.b}`;
+      if (visited.has(startKey)) continue;
+
+      const loop = [];
+      let currA = start.a;
+      let currB = start.b;
+      let currTri = start.keptTri;
+      let currPrev = start.prevInKept;
+      let guard = 0;
+
+      while (guard++ < missing.length + 5) {
+        const hKey = `${currA},${currB}`;
+        if (visited.has(hKey)) break;
+        visited.add(hKey);
+        loop.push(currA);
+
+        // Fan-walk around currB through kept triangles to find the next un-twinned edge
+        let walkTri = currTri;
+        let w = currPrev;
+        let fanGuard = 0;
+        while (fanGuard++ < 64) {
+          const twinKey = `${currB},${w}`;
+          if (!halfEdgeToTri.has(twinKey)) {
+            // (w -> currB) has no twin! So next hole edge is (currB -> w)
+            break;
+          }
+          const nextInfo = halfEdgeToTri.get(twinKey);
+          walkTri = nextInfo.tri;
+          w = nextInfo.prev;
+        }
+
+        currA = currB;
+        currB = w;
+        currTri = walkTri;
+        // Find prev vertex in walkTri for edge (w -> currA)
+        const wt = tris[walkTri];
+        if (wt.a === currA && wt.b === currB) currPrev = wt.c;
+        else if (wt.b === currA && wt.c === currB) currPrev = wt.a;
+        else currPrev = wt.b;
+        //Wait: kept edge is (currB -> currA)! Let's grab its prev vertex cleanly:
+        const keptInfo = halfEdgeToTri.get(`${currB},${currA}`);
+        if (!keptInfo) break;
+        currTri = keptInfo.tri;
+        currPrev = keptInfo.prev;
+
+        if (`${currA},${currB}` === startKey) break;
+      }
+
+      if (loop.length >= 3) loops.push(loop);
+    }
+
+    return loops;
+  }
+
+  // STEP 3: Cap boundary loops with concave crater (main) or solid back wedge (debris)
+  function capBoundaryLoops(mesh, loops, hitNormal, blastRadius, depthScale, isDebris, matId) {
+    let addedTris = 0;
+
+    for (const loop of loops) {
+      const k = loop.length;
+      if (k < 3) continue;
+
+      // Centroid & average radius
+      let center = [0, 0, 0];
+      for (const vi of loop) center = add(center, mesh.verts[vi]);
+      center = scale(center, 1 / k);
+
+      let avgDist = 0;
+      for (const vi of loop) avgDist += len(sub(mesh.verts[vi], center));
+      avgDist /= k;
+
+      // Newell normal of the loop
+      let newell = [0, 0, 0];
+      for (let i = 0; i < k; i++) {
+        const curr = mesh.verts[loop[i]];
+        const next = mesh.verts[loop[(i + 1) % k]];
+        newell[0] += (curr[1] - next[1]) * (curr[2] + next[2]);
+        newell[1] += (curr[2] - next[2]) * (curr[0] + next[0]);
+        newell[2] += (curr[0] - next[0]) * (curr[1] + next[1]);
+      }
+
+      let pushDir;
+      if (isDebris) {
+        // Push back cap behind debris shell
+        pushDir = scale(hitNormal, -1);
+      } else {
+        // Push crater inward away from surface normal
+        if (len(newell) > 1e-4) {
+          const nrm = norm(newell);
+          pushDir = dot(nrm, hitNormal) > 0 ? scale(nrm, -1) : scale(hitNormal, -1);
+        } else {
+          pushDir = scale(hitNormal, -1);
+        }
+      }
+
+      const depth = isDebris
+        ? Math.max(0.06, avgDist * 0.25)
+        : Math.min(avgDist * 0.72, blastRadius * 0.75) * depthScale;
+
+      const cPos = add(center, scale(pushDir, depth));
+      const cIdx = mesh.verts.length;
+      mesh.verts.push(cPos);
+      mesh.texCoords.push([...cPos]);
+
+      // Mid-ring for faceted rocky crater geometry (prevents flat-cone look)
+      const midVerts = [];
+      for (let i = 0; i < k; i++) {
+        const vPos = mesh.verts[loop[i]];
+        const jitter = (hashPos(vPos, i + (isDebris ? 7 : 1)) - 0.5) * depth * 0.35;
+        const mPos = add(lerp(vPos, cPos, 0.48), scale(pushDir, jitter));
+        const mIdx = mesh.verts.length;
+        mesh.verts.push(mPos);
+        mesh.texCoords.push([...mPos]);
+        midVerts.push(mIdx);
+      }
+
+      for (let i = 0; i < k; i++) {
+        const ni = (i + 1) % k;
+        const a = loop[i];
+        const b = loop[ni];
+        const ma = midVerts[i];
+        const mb = midVerts[ni];
+
+        mesh.tris.push({ a, b, c: mb, mat: matId });
+        mesh.tris.push({ a, b: mb, c: ma, mat: matId });
+        mesh.tris.push({ a: ma, b: mb, c: cIdx, mat: matId });
+        addedTris += 3;
+      }
+    }
+
+    return addedTris;
+  }
+
+  // --- Scene State ---
+  let mainMesh = createGPUMesh();
+  let debrisList = [];
+  let particles = [];
+  let blastCount = 0;
+
+  let camera = { yaw: 0.62, pitch: 0.34, dist: 4.1 };
+  let hover = { active: false, pos: [0, 0, 0], normal: [0, 1, 0] };
+
+  // Step-by-Step Inspector State
+  let stepState = {
+    step: 0, // 0 = idle, 1 = deleted, 2 = boundary traced, 3 = capped blueprint
+    hitPoint: [0, 0, 0],
+    hitNormal: [0, 1, 0],
+    blastRadius: 0.48,
+    depthScale: 0.70,
+    loops: [],
+    pendingDebris: null,
+    deletedPtsBuf: gl.createBuffer(),
+    deletedPtsCount: 0,
+    loopLineBuf: gl.createBuffer(),
+    loopLineCount: 0,
+    loopPtsBuf: gl.createBuffer(),
+    loopPtsCount: 0
+  };
+
+  function setPipelineUI(activeStep, messages = {}) {
+    for (let i = 1; i <= 4; i++) {
+      cards[i].classList.remove('active', 'done');
+      if (activeStep > 0) {
+        if (i < activeStep) cards[i].classList.add('done');
+        else if (i === activeStep) cards[i].classList.add('active');
+      } else if (activeStep === 4) {
+        cards[i].classList.add('done');
+      }
+      if (messages[i]) logs[i].textContent = messages[i];
+    }
+    if (activeStep === 0 && messages.allDone) {
+      for (let i = 1; i <= 4; i++) cards[i].classList.add('done');
+    }
+  }
+
+  function updateStats() {
+    const activeVertSet = new Set();
+    for (const t of mainMesh.tris) {
+      activeVertSet.add(t.a);
+      activeVertSet.add(t.b);
+      activeVertSet.add(t.c);
+    }
+    statVerts.textContent = activeVertSet.size;
+    statTris.textContent = mainMesh.tris.length;
+    statDebris.textContent = debrisList.length;
+    statBlasts.textContent = blastCount;
+  }
+
+  function buildInitialMesh() {
+    const preset = parseInt(presetSelect.value, 10);
+    let data;
+    if (preset === 0) data = createSubdividedBox(1.85, 2.0, 1.85, 11, 12, 11);
+    else if (preset === 1) data = createIcosphere(1.22, 3);
+    else data = createSubdividedBox(2.4, 1.8, 0.85, 14, 11, 5);
+
+    mainMesh.verts = data.verts;
+    mainMesh.texCoords = data.texCoords;
+    mainMesh.tris = data.tris;
+    uploadMesh(mainMesh);
+
+    stepState.step = 0;
+    stepState.pendingDebris = null;
+    stepState.loops = [];
+    nextStepBtn.disabled = true;
+    nextStepBtn.textContent = 'Click mesh to begin Step 1';
+    blastCount = 0;
+
+    setPipelineUI(0, {
+      1: 'Click the object to blast a chunk.',
+      2: 'Finds un-twinned hole edges.',
+      3: 'Stitches inward crater + solid back.',
+      4: 'Triplanar interior texture + physics.'
+    });
+    updateStats();
+  }
+
+  // --- Execute Step 1 -> 4 ---
+  function runStep1(hitPoint, hitNormal, radius, depthScale) {
+    // Collect active vertices
+    const activeSet = new Set();
+    for (const t of mainMesh.tris) {
+      activeSet.add(t.a);
+      activeSet.add(t.b);
+      activeSet.add(t.c);
+    }
+    if (activeSet.size <= 10) {
+      logs[1].textContent = 'Too few vertices left! Click Reset Mesh.';
+      return false;
+    }
+
+    // Distance with organic jagged fracture jitter
+    const scored = [];
+    for (const vi of activeSet) {
+      const p = mainMesh.verts[vi];
+      const jitter = 0.84 + 0.32 * hashPos(p, blastCount);
+      const d = len(sub(p, hitPoint)) / jitter;
+      scored.push({ vi, d });
+    }
+    scored.sort((a, b) => a.d - b.d);
+
+    const maxDelete = Math.max(1, Math.floor(activeSet.size * 0.42));
+    const delVerts = new Set();
+    for (const item of scored) {
+      if (item.d <= radius && delVerts.size < maxDelete) {
+        delVerts.add(item.vi);
+      }
+    }
+    // Always delete at least the closest vertex so every click hits cleanly
+    if (delVerts.size === 0 && scored.length > 0) {
+      delVerts.add(scored[0].vi);
+    }
+
+    // Partition triangles: kept vs removed (debris)
+    const keptTris = [];
+    const removedTris = [];
+    for (const t of mainMesh.tris) {
+      if (delVerts.has(t.a) || delVerts.has(t.b) || delVerts.has(t.c)) {
+        removedTris.push({ ...t });
+      } else {
+        keptTris.push(t);
+      }
+    }
+
+    if (keptTris.length < 4 || removedTris.length === 0) {
+      logs[1].textContent = 'Target too small — click Reset Mesh.';
+      return false;
+    }
+
+    mainMesh.tris = keptTris;
+    uploadMesh(mainMesh);
+
+    // Clone compact debris mesh from removedTris
+    const debris = createGPUMesh();
+    const remap = new Map();
+    const getDebrisVert = (oldIdx) => {
+      if (remap.has(oldIdx)) return remap.get(oldIdx);
+      const ni = debris.verts.length;
+      debris.verts.push([...mainMesh.verts[oldIdx]]);
+      debris.texCoords.push([...mainMesh.texCoords[oldIdx]]);
+      remap.set(oldIdx, ni);
+      return ni;
+    };
+    for (const t of removedTris) {
+      debris.tris.push({
+        a: getDebrisVert(t.a),
+        b: getDebrisVert(t.b),
+        c: getDebrisVert(t.c),
+        mat: t.mat
+      });
+    }
+    uploadMesh(debris);
+
+    // Prepare deleted vertices visual buffer (red points)
+    const delArr = [];
+    for (const vi of delVerts) {
+      const p = mainMesh.verts[vi];
+      delArr.push(p[0], p[1], p[2], 1.0, 0.3, 0.25);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, stepState.deletedPtsBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(delArr), gl.DYNAMIC_DRAW);
+    stepState.deletedPtsCount = delVerts.size;
+
+    stepState.hitPoint = [...hitPoint];
+    stepState.hitNormal = [...hitNormal];
+    stepState.blastRadius = radius;
+    stepState.depthScale = depthScale;
+    stepState.pendingDebris = {
+      mesh: debris,
+      pos: scale(hitNormal, 0.35),
+      vel: [0, 0, 0],
+      axis: norm([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]),
+      angle: 0,
+      angSpeed: 0
+    };
+    stepState.step = 1;
+
+    setPipelineUI(1, {
+      1: `Deleted ${delVerts.size} vertices (${removedTris.length} tris). Mesh is now hollow!`,
+      2: 'Waiting for Step 2...',
+      3: 'Waiting for Step 3...',
+      4: 'Waiting for Step 4...'
+    });
+    updateStats();
+    return true;
+  }
+
+  function runStep2() {
+    const loops = findBoundaryLoops(mainMesh.tris);
+    stepState.loops = loops;
+
+    let edgeTotal = 0;
+    const lineVerts = [];
+    const ptVerts = [];
+    for (const loop of loops) {
+      edgeTotal += loop.length;
+      for (let i = 0; i < loop.length; i++) {
+        const a = mainMesh.verts[loop[i]];
+        const b = mainMesh.verts[loop[(i + 1) % loop.length]];
+        lineVerts.push(a[0], a[1], a[2], 0.22, 0.85, 1.0);
+        lineVerts.push(b[0], b[1], b[2], 0.22, 0.85, 1.0);
+        ptVerts.push(a[0], a[1], a[2], 1.0, 0.92, 0.35);
+      }
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, stepState.loopLineBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineVerts), gl.DYNAMIC_DRAW);
+    stepState.loopLineCount = lineVerts.length / 6;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, stepState.loopPtsBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(ptVerts), gl.DYNAMIC_DRAW);
+    stepState.loopPtsCount = ptVerts.length / 6;
+
+    stepState.step = 2;
+    setPipelineUI(2, {
+      2: `Found ${loops.length} loop(s) totaling ${edgeTotal} boundary edges.`
+    });
+  }
+
+  function runStep3(previewMaterial = true) {
+    const matId = previewMaterial ? 2 : 1;
+    const craterAdded = capBoundaryLoops(
+      mainMesh,
+      stepState.loops,
+      stepState.hitNormal,
+      stepState.blastRadius,
+      stepState.depthScale,
+      false,
+      matId
+    );
+    uploadMesh(mainMesh);
+
+    const deb = stepState.pendingDebris;
+    let debAdded = 0;
+    if (deb) {
+      const debLoops = findBoundaryLoops(deb.mesh.tris);
+      debAdded = capBoundaryLoops(
+        deb.mesh,
+        debLoops,
+        stepState.hitNormal,
+        stepState.blastRadius,
+        stepState.depthScale,
+        true,
+        matId
+      );
+      uploadMesh(deb.mesh);
+    }
+
+    stepState.step = 3;
+    setPipelineUI(3, {
+      3: `Added ${craterAdded} crater tris + ${debAdded} debris back-cap tris.`
+    });
+    updateStats();
+  }
+
+  function runStep4() {
+    // Convert blueprint preview faces (mat === 2) to debris texture (mat === 1)
+    for (const t of mainMesh.tris) {
+      if (t.mat === 2) t.mat = 1;
+    }
+    uploadMesh(mainMesh);
+
+    const deb = stepState.pendingDebris;
+    if (deb) {
+      for (const t of deb.mesh.tris) {
+        if (t.mat === 2) t.mat = 1;
+      }
+
+      // Re-center debris mesh around its centroid so it spins cleanly around its center of mass
+      let com = [0, 0, 0];
+      for (const p of deb.mesh.verts) com = add(com, p);
+      com = scale(com, 1 / deb.mesh.verts.length);
+      for (let i = 0; i < deb.mesh.verts.length; i++) {
+        deb.mesh.verts[i] = sub(deb.mesh.verts[i], com);
+      }
+      uploadMesh(deb.mesh);
+
+      const n = stepState.hitNormal;
+      const spread = () => (Math.random() - 0.5) * 2.2;
+      deb.pos = add(com, stepModeToggle.checked ? scale(n, 0.35) : [0, 0, 0]);
+      deb.vel = [
+        n[0] * 3.8 + spread(),
+        n[1] * 3.8 + 1.9 + Math.random() * 1.4,
+        n[2] * 3.8 + spread()
+      ];
+      deb.axis = norm([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]);
+      deb.angle = 0;
+      deb.angSpeed = (Math.random() * 5.0 + 3.0) * (Math.random() < 0.5 ? 1 : -1);
+
+      debrisList.push(deb);
+      if (debrisList.length > 16) debrisList.shift();
+      stepState.pendingDebris = null;
+    }
+
+    // Spawn dust / sparks at impact
+    for (let i = 0; i < 26; i++) {
+      const n = stepState.hitNormal;
+      particles.push({
+        pos: [...stepState.hitPoint],
+        vel: [
+          n[0] * (2 + Math.random() * 3.5) + (Math.random() - 0.5) * 3.5,
+          n[1] * (2 + Math.random() * 3.5) + Math.random() * 2.5,
+          n[2] * (2 + Math.random() * 3.5) + (Math.random() - 0.5) * 3.5
+        ],
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+        color: Math.random() < 0.45 ? [1.0, 0.65, 0.25] : [0.75, 0.78, 0.85]
+      });
+    }
+
+    blastCount++;
+    stepState.step = 0;
+    stepState.loops = [];
+    stepState.deletedPtsCount = 0;
+    stepState.loopLineCount = 0;
+    stepState.loopPtsCount = 0;
+
+    setPipelineUI(0, {
+      4: 'Applied 3D triplanar impact material & launched solid debris!',
+      allDone: true
+    });
+    nextStepBtn.disabled = true;
+    nextStepBtn.textContent = 'Click mesh to begin Step 1';
+    updateStats();
+  }
+
+  function finishPendingSteps() {
+    if (stepState.step === 0) return;
+    if (stepState.step === 1) runStep2();
+    if (stepState.step === 2) runStep3(false);
+    if (stepState.step === 3) runStep4();
+  }
+
+  function advanceInspectorStep() {
+    if (stepState.step === 1) {
+      runStep2();
+      nextStepBtn.textContent = 'Next: Step 3 (Fill & Cap Faces)';
+    } else if (stepState.step === 2) {
+      runStep3(true);
+      nextStepBtn.textContent = 'Next: Step 4 (Texture & Launch)';
+    } else if (stepState.step === 3) {
+      runStep4();
+    }
+  }
+
+  function triggerBlast(hitPoint, hitNormal) {
+    finishPendingSteps();
+    const radius = parseFloat(radiusSlider.value);
+    const depthScale = parseFloat(depthSlider.value);
+
+    if (!runStep1(hitPoint, hitNormal, radius, depthScale)) return;
+
+    if (stepModeToggle.checked) {
+      nextStepBtn.disabled = false;
+      nextStepBtn.textContent = 'Next: Step 2 (Trace Boundary Loop)';
+    } else {
+      runStep2();
+      runStep3(false);
+      runStep4();
+    }
+  }
+
+  // --- Raycasting (Möller-Trumbore) ---
+  function getCameraVectors() {
+    const cp = Math.cos(camera.pitch);
+    const eye = [
+      camera.dist * cp * Math.sin(camera.yaw),
+      camera.dist * Math.sin(camera.pitch),
+      camera.dist * cp * Math.cos(camera.yaw)
+    ];
+    const target = [0, 0, 0];
+    const forward = norm(sub(target, eye));
+    const right = norm(cross(forward, [0, 1, 0]));
+    const up = cross(right, forward);
+    return { eye, target, forward, right, up };
+  }
+
+  function screenToRay(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const aspect = rect.width / rect.height;
+    const fov = 45 * Math.PI / 180;
+    const halfH = Math.tan(fov / 2);
+    const halfW = halfH * aspect;
+    const { eye, forward, right, up } = getCameraVectors();
+    const dir = norm(add(forward, add(scale(right, nx * halfW), scale(up, ny * halfH))));
+    return { origin: eye, dir };
+  }
+
+  function raycastMesh(origin, dir) {
+    let bestT = Infinity;
+    let bestHit = null;
+    let bestNormal = null;
+
+    for (const tri of mainMesh.tris) {
+      const v0 = mainMesh.verts[tri.a];
+      const v1 = mainMesh.verts[tri.b];
+      const v2 = mainMesh.verts[tri.c];
+
+      const e1 = sub(v1, v0);
+      const e2 = sub(v2, v0);
+      const h = cross(dir, e2);
+      const a = dot(e1, h);
+      if (Math.abs(a) < 1e-7) continue;
+
+      const f = 1.0 / a;
+      const s = sub(origin, v0);
+      const u = f * dot(s, h);
+      if (u < 0 || u > 1) continue;
+
+      const q = cross(s, e1);
+      const v = f * dot(dir, q);
+      if (v < 0 || u + v > 1) continue;
+
+      const t = f * dot(e2, q);
+      if (t > 0.01 && t < bestT) {
+        bestT = t;
+        bestHit = add(origin, scale(dir, t));
+        bestNormal = norm(cross(e1, e2));
+      }
+    }
+
+    return bestHit ? { point: bestHit, normal: bestNormal } : null;
+  }
+
+  // --- Floor Grid ---
+  const floorY = -1.45;
+  const floorBuf = gl.createBuffer();
+  let floorVertCount = 0;
+  {
+    const lines = [];
+    const extent = 4.5, step = 0.5;
+    for (let v = -extent; v <= extent + 0.001; v += step) {
+      const c = Math.abs(v) < 0.01 ? [0.28, 0.34, 0.45] : [0.16, 0.20, 0.27];
+      lines.push(v, floorY, -extent, ...c, v, floorY, extent, ...c);
+      lines.push(-extent, floorY, v, ...c, extent, floorY, v, ...c);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, floorBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
+    floorVertCount = lines.length / 6;
+  }
+
+  const particleBuf = gl.createBuffer();
+
+  // --- Input Handling ---
+  let dragging = false;
+  let movedDist = 0;
+  let lastX = 0, lastY = 0;
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    movedDist = 0;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (dragging) {
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      movedDist += Math.hypot(dx, dy);
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      camera.yaw -= dx * 0.0075;
+      camera.pitch = Math.max(-1.35, Math.min(1.35, camera.pitch + dy * 0.0075));
+      hover.active = false;
+      return;
+    }
+
+    const ray = screenToRay(e.clientX, e.clientY);
+    const hit = raycastMesh(ray.origin, ray.dir);
+    if (hit) {
+      hover.active = true;
+      hover.pos = hit.point;
+      hover.normal = hit.normal;
+      canvas.style.cursor = 'crosshair';
+    } else {
+      hover.active = false;
+      canvas.style.cursor = 'grab';
+    }
+  });
+
+  canvas.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (movedDist < 6 && e.button === 0) {
+      const ray = screenToRay(e.clientX, e.clientY);
+      const hit = raycastMesh(ray.origin, ray.dir);
+      if (hit) triggerBlast(hit.point, hit.normal);
+    }
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    camera.dist = Math.max(2.1, Math.min(8.5, camera.dist + e.deltaY * 0.003));
+  }, { passive: false });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && stepModeToggle.checked && stepState.step > 0) {
+      e.preventDefault();
+      advanceInspectorStep();
+    }
+  });
+
+  // UI Listeners
+  radiusSlider.addEventListener('input', () => {
+    radiusVal.textContent = parseFloat(radiusSlider.value).toFixed(2);
+  });
+  depthSlider.addEventListener('input', () => {
+    depthVal.textContent = parseFloat(depthSlider.value).toFixed(2);
+  });
+  presetSelect.addEventListener('change', () => {
+    debrisList = [];
+    particles = [];
+    buildInitialMesh();
+  });
+  stepModeToggle.addEventListener('change', () => {
+    stepControls.style.display = stepModeToggle.checked ? 'block' : 'none';
+    if (!stepModeToggle.checked) finishPendingSteps();
+  });
+  nextStepBtn.addEventListener('click', advanceInspectorStep);
+  resetBtn.addEventListener('click', buildInitialMesh);
+  clearDebrisBtn.addEventListener('click', () => {
+    debrisList = [];
+    particles = [];
+    updateStats();
+  });
+
+  // --- Render Helpers ---
+  function drawMeshSolid(mesh, modelMat, isMain) {
+    if (mesh.triVertCount === 0) return;
+
+    gl.useProgram(meshProg);
+    gl.enableVertexAttribArray(mLoc.aPos);
+    gl.enableVertexAttribArray(mLoc.aNorm);
+    gl.enableVertexAttribArray(mLoc.aMat);
+    gl.enableVertexAttribArray(mLoc.aTexPos);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.triBuf);
+    const stride = 10 * 4;
+    gl.vertexAttribPointer(mLoc.aPos, 3, gl.FLOAT, false, stride, 0);
+    gl.vertexAttribPointer(mLoc.aNorm, 3, gl.FLOAT, false, stride, 3 * 4);
+    gl.vertexAttribPointer(mLoc.aMat, 1, gl.FLOAT, false, stride, 6 * 4);
+    gl.vertexAttribPointer(mLoc.aTexPos, 3, gl.FLOAT, false, stride, 7 * 4);
+
+    gl.uniformMatrix4fv(mLoc.uModel, false, modelMat);
+    gl.uniform1f(mLoc.uIsMain, isMain ? 1.0 : 0.0);
+
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.0, 1.0);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.triVertCount);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+
+  function drawLineOrPoints(buf, count, mode, modelMat, proj, view, pointSize = 1.0) {
+    if (count === 0) return;
+    gl.useProgram(lineProg);
+    gl.disableVertexAttribArray(2);
+    gl.disableVertexAttribArray(3);
+    gl.enableVertexAttribArray(lLoc.aPos);
+    gl.enableVertexAttribArray(lLoc.aColor);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.vertexAttribPointer(lLoc.aPos, 3, gl.FLOAT, false, 6 * 4, 0);
+    gl.vertexAttribPointer(lLoc.aColor, 3, gl.FLOAT, false, 6 * 4, 3 * 4);
+
+    gl.uniformMatrix4fv(lLoc.uProj, false, proj);
+    gl.uniformMatrix4fv(lLoc.uView, false, view);
+    gl.uniformMatrix4fv(lLoc.uModel, false, modelMat);
+    gl.uniform1f(lLoc.uPointSize, pointSize);
+
+    gl.drawArrays(mode, 0, count);
+  }
+
+  // --- Main Loop ---
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(window.innerWidth * dpr);
+    const h = Math.floor(window.innerHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+  }
+
+  let lastTime = performance.now();
+  const identMat = mat4Identity();
+
+  function frame(now) {
+    const dt = Math.min(0.033, (now - lastTime) / 1000);
+    lastTime = now;
+
+    resize();
+
+    // Physics step for launched debris chunks
+    for (const d of debrisList) {
+      d.vel[1] -= 11.5 * dt;
+      d.pos[0] += d.vel[0] * dt;
+      d.pos[1] += d.vel[1] * dt;
+      d.pos[2] += d.vel[2] * dt;
+      d.angle += d.angSpeed * dt;
+
+      if (d.pos[1] < floorY + 0.14) {
+        d.pos[1] = floorY + 0.14;
+        if (Math.abs(d.vel[1]) > 0.45) {
+          d.vel[1] = -d.vel[1] * 0.42;
+          d.vel[0] *= 0.72;
+          d.vel[2] *= 0.72;
+          d.angSpeed *= 0.65;
+        } else {
+          d.vel[1] = 0;
+          d.vel[0] *= 0.90;
+          d.vel[2] *= 0.90;
+          d.angSpeed *= 0.85;
+        }
+      }
+    }
+
+    // Update impact particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.vel[1] -= 10.0 * dt;
+      p.pos[0] += p.vel[0] * dt;
+      p.pos[1] += p.vel[1] * dt;
+      p.pos[2] += p.vel[2] * dt;
+      if (p.pos[1] < floorY + 0.02) {
+        p.pos[1] = floorY + 0.02;
+        p.vel[1] *= -0.35;
+      }
+    }
+
+    // Clear & Setup Camera
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(0.055, 0.070, 0.098, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const aspect = canvas.width / canvas.height;
+    const proj = mat4Perspective(45 * Math.PI / 180, aspect, 0.1, 60.0);
+    const { eye, target } = getCameraVectors();
+    const view = mat4LookAt(eye, target, [0, 1, 0]);
+
+    // Draw Floor Grid
+    drawLineOrPoints(floorBuf, floorVertCount, gl.LINES, identMat, proj, view);
+
+    // Common Mesh Uniforms
+    gl.useProgram(meshProg);
+    gl.uniformMatrix4fv(mLoc.uProj, false, proj);
+    gl.uniformMatrix4fv(mLoc.uView, false, view);
+    gl.uniform1i(mLoc.uPreset, parseInt(presetSelect.value, 10));
+    gl.uniform1f(mLoc.uTintNew, tintToggle.checked ? 1.0 : 0.0);
+    gl.uniform1f(mLoc.uHoverActive, hover.active ? 1.0 : 0.0);
+    gl.uniform3fv(mLoc.uHoverPos, hover.pos);
+    gl.uniform1f(mLoc.uBlastRadius, parseFloat(radiusSlider.value));
+
+    // Draw Main Mesh (Enable backfaces when Step 1 opens the hollow shell!)
+    if (stepState.step === 1 || stepState.step === 2) {
+      gl.disable(gl.CULL_FACE);
+    } else {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+    }
+    drawMeshSolid(mainMesh, identMat, true);
+
+    if (wireToggle.checked || stepState.step === 3) {
+      drawLineOrPoints(mainMesh.wireBuf, mainMesh.wireVertCount, gl.LINES, identMat, proj, view);
+    }
+
+    // Draw Pending Step-by-Step Debris
+    if (stepState.pendingDebris) {
+      const pd = stepState.pendingDebris;
+      const m = mat4FromPosAxisAngle(pd.pos, pd.axis, pd.angle);
+      if (stepState.step === 1 || stepState.step === 2) gl.disable(gl.CULL_FACE);
+      drawMeshSolid(pd.mesh, m, false);
+      if (wireToggle.checked || stepState.step === 3) {
+        drawLineOrPoints(pd.mesh.wireBuf, pd.mesh.wireVertCount, gl.LINES, m, proj, view);
+      }
+    }
+
+    // Draw Launched Solid Debris Chunks
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    for (const d of debrisList) {
+      const m = mat4FromPosAxisAngle(d.pos, d.axis, d.angle);
+      drawMeshSolid(d.mesh, m, false);
+      if (wireToggle.checked) {
+        drawLineOrPoints(d.mesh.wireBuf, d.mesh.wireVertCount, gl.LINES, m, proj, view);
+      }
+    }
+
+    // Draw Step 1/2 Inspector Overlays (Deleted Verts & Boundary Loop)
+    if (stepState.step === 1 && stepState.deletedPtsCount > 0) {
+      drawLineOrPoints(stepState.deletedPtsBuf, stepState.deletedPtsCount, gl.POINTS, identMat, proj, view, 6.5);
+    }
+    if (stepState.step === 2) {
+      gl.disable(gl.DEPTH_TEST);
+      drawLineOrPoints(stepState.loopLineBuf, stepState.loopLineCount, gl.LINES, identMat, proj, view);
+      drawLineOrPoints(stepState.loopPtsBuf, stepState.loopPtsCount, gl.POINTS, identMat, proj, view, 7.0);
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    // Draw Impact Particles
+    if (particles.length > 0) {
+      const pData = new Float32Array(particles.length * 6);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const fade = p.life / p.maxLife;
+        pData[i * 6 + 0] = p.pos[0];
+        pData[i * 6 + 1] = p.pos[1];
+        pData[i * 6 + 2] = p.pos[2];
+        pData[i * 6 + 3] = p.color[0] * fade;
+        pData[i * 6 + 4] = p.color[1] * fade;
+        pData[i * 6 + 5] = p.color[2] * fade;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, pData, gl.DYNAMIC_DRAW);
+      drawLineOrPoints(particleBuf, particles.length, gl.POINTS, identMat, proj, view, 5.0);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  buildInitialMesh();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
